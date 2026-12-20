@@ -1,0 +1,16 @@
+.gradle/
+**/build/
+local.properties
+*.jks
+*.keystore
+.env*
+.idea/
+*.log
+MASTER_SPEC.md
+*.apk
+*.aab
+*.pem
+*.p12
+*.traineddata
+*.wasm.js
+*.min.js

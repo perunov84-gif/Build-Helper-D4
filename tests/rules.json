@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "profile": "16 / —",
+  "rules": [
+    {
+      "id": "test-0",
+      "source": "Условный пример из ТЗ",
+      "section": "4",
+      "status": "confirmed",
+      "scope": "16 / —",
+      "condition": "Щит",
+      "priority": 2,
+      "action": "keep",
+      "reason": "Сохранить щит"
+    },
+    {
+      "id": "test-1",
+      "source": "Условный пример из ТЗ",
+      "section": "4",
+      "status": "confirmed",
+      "scope": "16 / —",
+      "condition": "Скорость",
+      "priority": 1,
+      "action": "more",
+      "reason": "Повысить скорость"
+    }
+  ]
+}

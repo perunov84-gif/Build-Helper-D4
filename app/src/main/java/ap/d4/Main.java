@@ -14,6 +14,41 @@ public class Main extends Activity {
  PermissionRequest pending;
  ValueCallback<Uri[]> picker;
  boolean active,ready;
+ FrameLayout splash;
+ boolean elapsed,painted;
+
+ void showBrand(){
+  ImageView logo=new ImageView(this);
+  logo.setImageResource(R.drawable.ap);
+  logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+  splash=new FrameLayout(this){
+   @Override protected void onMeasure(int widthSpec,int heightSpec){
+    int width=MeasureSpec.getSize(widthSpec);
+    int side=Math.round(Math.min(width*.62f,340f*getResources().getDisplayMetrics().density));
+    logo.getLayoutParams().width=side;
+    logo.getLayoutParams().height=side;
+    super.onMeasure(widthSpec,heightSpec);
+   }
+   @Override protected void dispatchDraw(android.graphics.Canvas canvas){
+    super.dispatchDraw(canvas);
+    if(!painted && logo.getWidth()>0 && logo.getDrawable()!=null){
+     painted=true;
+     post(()->postDelayed(()->{elapsed=true;finishBrand();},1000L));
+    }
+   }
+  };
+  splash.setBackgroundColor(0xff000000);
+  splash.setClickable(true);
+  splash.addView(logo,new FrameLayout.LayoutParams(0,0,Gravity.CENTER));
+  addContentView(splash,new ViewGroup.LayoutParams(-1,-1));
+ }
+
+ void finishBrand(){
+  if(splash==null||!elapsed||!ready||isDestroyed())return;
+  ((ViewGroup)splash.getParent()).removeView(splash);
+  splash=null;
+ }
+
  final String origin="https://d4.invalid/";
  void js(String s){web.post(()->web.evaluateJavascript(s,null));}
  public class Bridge {
@@ -37,17 +72,7 @@ public class Main extends Activity {
    return Build.VERSION.SDK_INT>=30?WindowInsets.CONSUMED:i.consumeSystemWindowInsets();
   });
   root.requestApplyInsets();
-  if(b==null){
-   FrameLayout cover=new FrameLayout(this);
-   cover.setBackgroundColor(0xff000000);
-   ImageView ap=new ImageView(this);
-   ap.setScaleType(ImageView.ScaleType.FIT_CENTER);
-   ap.setImageResource(R.drawable.ap);
-   int side=Math.round(Math.min(getResources().getDisplayMetrics().widthPixels*.42f,210*getResources().getDisplayMetrics().density));
-   cover.addView(ap,new FrameLayout.LayoutParams(side,side,Gravity.CENTER));
-   addContentView(cover,new ViewGroup.LayoutParams(-1,-1));
-   ap.postOnAnimation(()->ap.postDelayed(()->cover.setVisibility(View.GONE),1000));
-  }
+  if(b==null)showBrand();
   WebSettings s=web.getSettings();
   s.setJavaScriptEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(true);
   s.setCacheMode(WebSettings.LOAD_NO_CACHE);
@@ -63,7 +88,7 @@ public class Main extends Activity {
     }
     return new WebResourceResponse("text/plain","UTF-8",null);
    }
-   public void onPageFinished(WebView w,String url){ready=true;share();}
+   public void onPageFinished(WebView w,String url){ready=true;finishBrand();share();}
   });
   web.setWebChromeClient(new WebChromeClient(){
    public void onPermissionRequest(PermissionRequest p){
@@ -104,6 +129,3 @@ public class Main extends Activity {
  protected void onDestroy(){web.destroy();super.onDestroy();}
  public void onBackPressed(){js("if(window.backHome)backHome()");}
 }
-
-
-

@@ -2,17 +2,18 @@ const slots=['Шлем','Нагрудник','Перчатки','Штаны','С
 const patterns=[/шлем|helm/i,/нагруд|chest armor/i,/перчат|gloves/i,/штаны|pants/i,/сапог|boots/i,/оружие|посох|жезл|кинжал|меч|staff|wand|dagger|sword|weapon/i,/фокус|сфера|focus|off.hand/i,/амулет|amulet/i,/кольцо|ring\b/i]
 const norm=s=>s.toLowerCase().trim().replace(/\s+/g,' ')
 function stat(s){
+ s=s.replace(/(\d)\s+(?=\d{3}\b)/g,'$1').replace(/\+\s*\[/,'[')
  const range=s.match(/\[(.*?)\]/)
  let line=s.replace(/\[.*?\]/,'').replace(/−/g,'-').trim()
  let nums=line.match(/[+-]?\d+(?:[.,]\d+)?\s*%?/g)
  if(!nums||nums.length!==1||/[\[\]]|\d\s+[.,]|[.,]\s+\d/.test(line))return
- const n=nums[0],key=norm(line.replace(n,'').replace(/^к\s+|[:+]+$/gi,''))
+ const n=nums[0],key=norm(line.replace(n,'').trim().replace(/^к\s+|[:+]+$/gi,''))
  if(!/[a-zа-яё]/i.test(key)||/[.,]$/.test(key))return
  const value=Number(n.replace('%','').replace(',','.'))
  if(!Number.isFinite(value)||Math.abs(value)>1e7)return
  if(range){
  const bounds=range[1].replaceAll(',','.').match(/\d+(?:\.\d+)?/g)
- if(bounds?.length!==2||value<+bounds[0]||value>+bounds[1])return
+ if(bounds?.length!==2||+bounds[0]>+bounds[1])return
  }
  return {key,value,unit:n.includes('%')?'%':'',range:range?.[1]}
 }

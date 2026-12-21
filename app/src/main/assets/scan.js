@@ -1,104 +1,128 @@
-let frameNumber=0,lastFrame=-1,stream,session=0,video,target,single,gate,zoom,lastText='',spoken='',busy=false,fragment='',ring=false
+let stream,session=0,target,single,zoom=1,busy=false,paused=false,video
+let seen,removed,choices,latest,initialName
 function stopScan(){
- session++;stream?.getTracks().forEach(t=>t.stop());stream=null;video=null;fragment='';lastText='';spoken=''
+ session++;stream?.getTracks().forEach(t=>t.stop());stream=null;video=null;latest=null
 }
-function pauseScan(){if(stream||video){stopScan();page('Пауза',b('Продолжить','scan(target,single)','red'))}}
-function hint(s,color='#ffd264',say=true){
- if(!$('hint'))return
- $('hint').textContent=s;$('hint').style.color=color;$('frame').style.outlineColor=color
- if(say&&p.voice&&spoken!==s){spoken=s;Android.speak(s)}
+function pauseScan(){if(video){stopScan();paused=true;$('pause').textContent='Далее';hint('Камера остановлена. Черновик сохранён на экране.')}}
+function hint(s){if($('hint'))$('hint').textContent=s}
+function togglePause(){if(paused)startVideo();else pauseScan()}
+function magnify(){
+ zoom=zoom>=2.5?1:zoom+.5
+ $('cam').style.transform='scale('+zoom+')';$('zoom').textContent=zoom+'×'
 }
-function requestSlot(){return target<0?'Покажи находку':'Открой инвентарь. Покажи предмет — '+slots[target]}
 function skip(){
  let n=nextSlot(target+1)
+ if(target<0)return findItem()
  if(single||n<0)return gear()
  scan(n)
 }
-function manual(){
- let r=parse(lastText)
- if(target>=0&&r.item.type!=null&&r.item.type!==Math.min(target,8))return alert('Показан другой слот')
- edit(target,lastText?r.item:undefined,lastText)
+function addProp(s='',auto=false){
+ const area=$('properties'),line=document.createElement('div')
+ line.className='prop'
+ const input=document.createElement('textarea'),del=document.createElement('button')
+ input.rows=s.length>26?3:2;input.value=s;input.placeholder='Например, +167 к интеллекту';input.setAttribute('aria-label','Свойство')
+ const key=propKey(s)
+ if(key)seen.set(key,input)
+ del.textContent='×';del.setAttribute('aria-label','Удалить свойство')
+ del.onclick=()=>{$('full').checked=false;if(key)removed.add(key);line.remove()}
+ line.append(input,del);area.append(line)
+ if(!auto){$('full').checked=false;input.focus()}
 }
-async function scan(i,one=false){
- target=i;single=one;zoom=1;gate=new Gate();ring=i!==9
- page('','<p>'+(i<0?'Находка':slots[i]+' · '+count()+' из 10')+'</p><div class="split"><canvas id="frame"></canvas><div><div id="hint"></div>'+
- row(b('−','zoom=Math.max(1,zoom-.25)'),b('+','zoom=Math.min(4,zoom+.25)'),b('Пауза','pauseScan()'))+
- (i===9?b('Выбрал второе кольцо','ring=true;gate.reset()'):'')+
- row(b('Повтор','scan(target,single)'),i>=0?b('Пропуск','skip()'):'')+
- b('Проверить вручную','manual()','violet')+check('sound','Озвучка',p.voice)+(i<0?gallery():'')+'</div></div>')
- $('sound').onchange=()=>save({...p,voice:$('sound').checked})
- const token=session
+function alternative(label,apply){
+ if(choices.has(label)||choices.size>=30)return
+ choices.add(label)
+ const button=document.createElement('button')
+ button.className='option';button.textContent=label
+ button.onclick=()=>{$('full').checked=false;apply();button.remove()}
+ $('alternatives').append(button)
+}
+function fillCard(x,raw){
+ $('raw').textContent=raw
+ if(x.type!=null&&target>=0&&x.type!==Math.min(8,target)){hint('Другой тип предмета. Вернись к выбранному слоту.');return}
+ if(x.name&&initialName&&norm(x.name).startsWith(norm(initialName))&&!$('name').dataset.edited){
+ initialName=x.name;$('name').value=x.name
+ }
+ if(x.name&&initialName&&!norm(initialName).startsWith(norm(x.name))&&norm(initialName)!==norm(x.name)){
+ alternative('Прочитано другое название · '+x.name,()=>{initialName=x.name;$('name').value=x.name})
+ hint('Название изменилось. Сверь текст перед продолжением.');return
+ }
+ if(x.name)initialName=x.name
+ if(target<0&&val('type')&&x.type!=null&&x.type!==+val('type')){hint('Тип изменился. Проверь предмет.');return}
+ if(target<0&&x.type!=null&&!val('type'))$('type').value=x.type
+ for(const k of ['name','rare','power','upgrade','effect','socket']){
+ if(!x[k]||k==='name'&&x.name!==initialName)continue
+ const el=$(k)
+ if(!el.value&&!el.dataset.edited)el.value=x[k]
+ else if(el.value!==x[k])alternative('Вариант · '+x[k],()=>el.value=x[k])
+ }
+ if(x.two&&!$('two').dataset.edited)$('two').checked=true
+ for(const s of x.stats){
+ let key=propKey(s)
+ if(!key||removed.has(key))continue
+ let input=seen.get(key)
+ if(!input)addProp(s,true)
+ else if(!input.dataset.edited&&s.startsWith(input.value+' '))input.value=s
+ else if(input.value!==s)alternative('Заменить на '+s,()=>{if(input.isConnected)input.value=s})
+ }
+ hint(raw.trim()?'Прочитано · '+$('properties').children.length+' свойств. Сверь значения.':'Не вижу текст. Приблизь карточку.')
+}
+function scan(i,one=false,x=null,raw=''){
+ target=i;single=one;zoom=1;paused=false;seen=new Map;removed=new Set;choices=new Set;initialName=''
+ const title=i<0?'Находка':slots[i]
+ page('','<div class="live"><div class="viewer"><video id="cam" muted playsinline></video><strong>'+title+'</strong><div class="tools">'+b('1×','magnify()').replace('<button','<button id="zoom"')+b('Пауза','togglePause()').replace('<button','<button id="pause"')+'</div></div><div id="hint" role="status">Наведи камеру на одну карточку</div>'+
+ '<div class="draft"><h2>Описание · '+title+'</h2><div id="alternatives"></div>'+
+ (i<0?'<label>Тип<select id="type"><option value="">Выбери тип</option>'+slots.slice(0,9).map((s,j)=>'<option value="'+j+'">'+(j===8?'Кольцо':s)+'</option>').join('')+'</select></label>':'')+
+ field('name','Название')+row(field('rare','Редкость'),field('power','Сила предмета'))+
+ '<label>Свойства</label><div id="properties"></div>'+b('+ Свойство','addProp()')+
+ '<details><summary>Текст кадра</summary><pre id="raw"></pre></details>'+
+ field('effect','Эффект или аспект','',true)+field('socket','Гнёзда, камни, руны','',true)+field('upgrade','Улучшения')+check('two','Двуручное оружие',false)+check('full','Проверил все поля и конец описания',false)+
+ b('Очистить черновик','if(confirm(&quot;Начать заново?&quot;))scan(target,single)')+'</div></div>'+
+ '<div class="foot row">'+b(i<0?'Назад':'Пропуск','skip()')+b(i<0?'Сравнить':'Сохранить','commitScan()','red')+'</div>','scan')
+ document.querySelector('.draft').oninput=e=>{e.target.dataset.edited=1;if(e.target.id!=='full')$('full').checked=false}
+ $('full').onchange=()=>{if($('full').checked&&!paused)pauseScan()}
+ if(x){document.querySelector('.live').style.display='flex';fillCard(x,raw);paused=true;document.querySelector('.viewer').style.display='none';$('hint').textContent='Сверь значения со скриншотом';return}
+ startVideo()
+}
+function commitScan(){
+ if(!val('name')||target<0&&!val('type'))return alert('Укажи название и тип')
+ let type=target<0?+val('type'):Math.min(target,8)
+ let stats=Array.from(document.querySelectorAll('#properties textarea'),el=>el.value.trim()).filter(Boolean)
+ const x={id:String(Date.now()),type,name:val('name'),rare:val('rare'),power:val('power'),stats,effect:val('effect'),socket:val('socket'),upgrade:val('upgrade'),two:type===5&&$('two').checked,source:'Проверка скана',complete:$('full').checked}
+ if(!x.rare||stats.some(l=>!stat(l))||JSON.stringify(x).includes('?'))x.complete=false
+ if(target<0)return comparePage(x)
+ save({...change(p,p.rev,target,x),undo:null});skip()
+}
+async function startVideo(){
+ $('full').checked=false;const token=++session
+ paused=false;$('pause').textContent='Пауза';video=$('cam')
  try{
- video=document.createElement('video');video.muted=true;video.playsInline=true
- const feed=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})
+ let feed=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})
  if(token!==session){feed.getTracks().forEach(t=>t.stop());return}
  stream=feed;video.srcObject=feed;await video.play()
+ if(token===session)loop(token)
+ }catch{if(token===session){pauseScan();hint('Камера недоступна. Проверь разрешение или заполни поля.')}}
+}
+async function loop(token){
  if(token!==session)return
- hint(requestSlot())
- const c=$('frame')
- function draw(){
- if(session!==token)return
- const w=video.videoWidth,h=video.videoHeight
- if(w&&h){frameNumber=video.getVideoPlaybackQuality?.().totalVideoFrames||video.currentTime;
- const sw=Math.min(w,h*.83)/zoom,sh=h/zoom
- c.width=Math.min(1100,sw);c.height=c.width*sh/sw
+ const again=()=>setTimeout(()=>loop(token),550)
+ if(busy||!video?.videoWidth)return again()
+ const c=document.createElement('canvas'),w=video.videoWidth,h=video.videoHeight
+ const fit=Math.min(video.clientWidth/w,video.clientHeight/h)*zoom
+ const sw=Math.min(w,video.clientWidth/fit),sh=Math.min(h,video.clientHeight/fit)
+ let scale=Math.min(1,1400/Math.max(sw,sh))
+ c.width=Math.round(sw*scale);c.height=Math.round(sh*scale)
+ if(!c.width||!c.height)return again()
  c.getContext('2d').drawImage(video,(w-sw)/2,(h-sh)/2,sw,sh,0,0,c.width,c.height)
- }
- requestAnimationFrame(draw)
- }
- draw();setTimeout(()=>loop(token),900)
- }catch{if(token===session)hint('! Камера недоступна. Выбери ручной ввод или импорт.','#ff8888')}
-}
-function quality(c){
- const ctx=c.getContext('2d'),w=c.width,h=c.height
- const d=ctx.getImageData(0,0,w,h).data
- let edges=0,white=0,sample=[]
- for(let i=0;i<d.length-8;i+=32){
- if(Math.abs(d[i]-d[i+8])>50)edges++
- if(d[i]>248&&d[i+1]>248&&d[i+2]>248)white++
- if(i%2048===0)sample.push(d[i])
- }
- return {sample,problem:white>w*h*.02?'Убери блик':edges<w*h*.0006?'Поднеси телефон ближе или наведи резкость':''}
-}
-function joinCard(old,text){
- if(!old||old===text)return text
- const a=old.trim().split('\n'),b=text.trim().split('\n')
- if(a[0]!==b[0]||a[1]!==b[1]||a.length<4)return text
- for(let k=Math.min(a.length-2,b.length-2);k>=2;k--)
- if(a.slice(-k).join('\n')===b.slice(2,2+k).join('\n'))return a.concat(b.slice(2+k)).join('\n')
- return text
-}
-async function loop(token,prev){
- if(token!==session)return
- const again=s=>setTimeout(()=>loop(token,s),380)
- if(busy||lastFrame===frameNumber)return again(prev);lastFrame=frameNumber
- const c=$('frame'),q=quality(c)
- if(q.problem){gate.reset();hint('! '+q.problem,'#ff8989');return again()}
- if(!prev||prev.length!==q.sample.length||prev.reduce((n,v,k)=>n+Math.abs(v-q.sample[k]),0)>prev.length*18){
- gate.reset();hint('◷ Задержись на секунду','#ffb161',false);return again(q.sample)
- }
  busy=true
  try{
- hint('◷ Читаю '+(gate.count||0)+'/3','#ffb161',false)
- let d=await readCard(c,p.lang)
- if(token!==session)return
- let text=joinCard(fragment,d.text),r=parse(text),x=r.item
- lastText=text
- let problem=r.multiple?'Оставь в рамке одну карточку':target>=0&&x.type!==Math.min(8,target)?requestSlot():!ring?'Подтверди выбор второго кольца':!x.complete?'Покажи низ описания или проверь вручную':d.confidence<85||d.words?.some(w=>w.confidence<65)?'Поднеси телефон ближе':''
- if(!x.complete&&!r.multiple&&x.rare&&text.length<3000)fragment=text;else if(r.multiple||!x.rare)fragment=''
- if(problem){gate.reset();hint('? '+problem+(r.bad.length?' · '+r.bad[0].slice(0,55):''),'#ffd264',false);if(p.voice&&spoken!==problem){spoken=problem;Android.speak(problem)};return again(q.sample)}
- if(gate.accept(JSON.stringify(x),performance.now(),true)){
- if(target<0)return edit(-1,x,text)
- save({...change(p,p.rev,target,{...x,id:String(Date.now())}),undo:null})
- Android.beep()
- let n=nextSlot(target+1)
- hint('✓ '+slots[target]+' — сохранено.'+(single||n<0?' Готово':' Дальше — '+slots[n]),'#74e0a2')
- setTimeout(()=>{if(token===session)skip()},1800);return
- }
- }catch(e){if(token===session)hint('! Ошибка чтения. Повтори или введи вручную','#ff8989');return}
+ if(!$('raw').textContent)hint('Читаю карточку…')
+ const d=await readCard(c,p.lang)
+ if(token===session)fillCard(extractCard(d.text),d.text)
+ }catch{if(token===session){pauseScan();hint('Не удалось прочитать. Нажми «Далее» для повтора или заполни поля.')}}
  finally{busy=false}
- again(q.sample)
+ if(token===session)again()
 }
+
 function shared(url){
  page('Выдели находку','<canvas id="frame"></canvas><div id="hint">Оставь одну карточку целиком</div>'+['Слева','Сверху','Справа','Снизу'].map((s,i)=>'<label>'+s+'<input type="range" min="0" max="95" value="0" id="cut'+i+'"></label>').join('')+b('Прочитать','readImage()','red')+b('Ввести вручную','edit(-1)'))
  const token=session,img=new Image(),c=$('frame')
@@ -115,14 +139,14 @@ function shared(url){
 }
 async function readImage(){
  const token=session
- if(busy||!$('frame').width)return
+ if(busy)return hint("Дождись окончания чтения и повтори");if(!$('frame').width)return
  busy=true;hint('◷ Читаю карточку')
  try{
  const d=await readCard($('frame'),p.lang)
  if(token!==session)return
  const r=parse(d.text)
  if(r.multiple||!d.text.trim())return hint('! Выдели одну карточку с читаемым текстом')
- edit(-1,r.item,d.text)
+ scan(-1,true,extractCard(d.text),d.text)
  }catch{if(token===session)hint('! Ошибка OCR. Используй ручной ввод')}
  finally{busy=false}
 }

@@ -5,17 +5,12 @@ import android.webkit.*;
 import android.content.*;
 import android.view.*;
 import android.widget.*;
-import android.speech.tts.TextToSpeech;
-import android.media.*;
 import android.net.Uri;
 import java.io.*;
-import java.util.Locale;
 import org.json.JSONObject;
 
 public class Main extends Activity {
  WebView web;
- TextToSpeech voice;
- ToneGenerator tone;
  PermissionRequest pending;
  ValueCallback<Uri[]> picker;
  boolean active,ready;
@@ -24,24 +19,35 @@ public class Main extends Activity {
  public class Bridge {
   @JavascriptInterface public String read(){return getSharedPreferences("hero",0).getString("db","");}
   @JavascriptInterface public boolean save(String data){return getSharedPreferences("hero",0).edit().putString("db",data).commit();}
-  @JavascriptInterface public void speak(String s){runOnUiThread(()->{if(active&&voice!=null)voice.speak(s,0,null,"hint");});}
-  @JavascriptInterface public void beep(){if(tone!=null)tone.startTone(ToneGenerator.TONE_PROP_ACK,150);}
  }
  public void onCreate(Bundle b){
   super.onCreate(b);
   web=new WebView(this);
   web.setBackgroundColor(0xff000000);
-  web.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});
-  setContentView(web);
-  ImageView ap=new ImageView(this);
-  ap.setBackgroundColor(0xff000000);
-  ap.setScaleType(ImageView.ScaleType.FIT_CENTER);
-  ap.setImageResource(R.drawable.ap);
-  addContentView(ap,new ViewGroup.LayoutParams(-1,-1));
-  ap.addOnLayoutChangeListener((v,l,t,r,h,x,y,z,w)->{int pad=(int)((r-Math.min(.62*r,340*getResources().getDisplayMetrics().density))/2);v.setPadding(pad,0,pad,0);});
-  ap.postOnAnimation(()->ap.postDelayed(()->ap.setVisibility(View.GONE),1000));
-  try{tone=new ToneGenerator(AudioManager.STREAM_MUSIC,70);}catch(Exception ignored){}
-  voice=new TextToSpeech(this,status->{if(status==0&&voice!=null)voice.setLanguage(new Locale("ru"));});
+  FrameLayout root=new FrameLayout(this);
+  root.setBackgroundColor(0xff000000);
+  root.addView(web,new FrameLayout.LayoutParams(-1,-1));
+  setContentView(root);
+  if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+  root.setOnApplyWindowInsetsListener((v,i)->{
+   if(Build.VERSION.SDK_INT>=30){
+    android.graphics.Insets safe=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+    v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+   }else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
+   return Build.VERSION.SDK_INT>=30?WindowInsets.CONSUMED:i.consumeSystemWindowInsets();
+  });
+  root.requestApplyInsets();
+  if(b==null){
+   FrameLayout cover=new FrameLayout(this);
+   cover.setBackgroundColor(0xff000000);
+   ImageView ap=new ImageView(this);
+   ap.setScaleType(ImageView.ScaleType.FIT_CENTER);
+   ap.setImageResource(R.drawable.ap);
+   int side=Math.round(Math.min(getResources().getDisplayMetrics().widthPixels*.42f,210*getResources().getDisplayMetrics().density));
+   cover.addView(ap,new FrameLayout.LayoutParams(side,side,Gravity.CENTER));
+   addContentView(cover,new ViewGroup.LayoutParams(-1,-1));
+   ap.postOnAnimation(()->ap.postDelayed(()->cover.setVisibility(View.GONE),1000));
+  }
   WebSettings s=web.getSettings();
   s.setJavaScriptEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(true);
   s.setCacheMode(WebSettings.LOAD_NO_CACHE);
@@ -93,9 +99,9 @@ public class Main extends Activity {
   }).start();
  }
  protected void onResume(){super.onResume();active=true;}
- protected void onPause(){active=false;if(voice!=null)voice.stop();if(pending==null)js("window.pauseScan?.()");super.onPause();}
+ protected void onPause(){active=false;if(pending==null)js("window.pauseScan?.()");super.onPause();}
  protected void onStop(){js("window.pauseScan?.()");super.onStop();}
- protected void onDestroy(){if(voice!=null)voice.shutdown();if(tone!=null)tone.release();web.destroy();super.onDestroy();}
+ protected void onDestroy(){web.destroy();super.onDestroy();}
  public void onBackPressed(){js("if(window.backHome)backHome()");}
 }
 

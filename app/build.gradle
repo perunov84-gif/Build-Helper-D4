@@ -2,7 +2,7 @@ plugins { id 'com.android.application' version '8.13.2' }
 android {
  namespace 'ap.d4'
  compileSdk 36
- defaultConfig { applicationId 'ap.d4'; minSdk 26; targetSdk 35; versionCode 1; versionName '1.0.0' }
+ defaultConfig { applicationId 'ap.d4'; minSdk 26; targetSdk 35; versionCode 2; versionName '1.1.0' }
  if (new File(System.getProperty("user.home"),".android/D4/app.jks").exists()) {
  signingConfigs { local {
  def home = new File(System.getProperty('user.home'),'.android/D4')

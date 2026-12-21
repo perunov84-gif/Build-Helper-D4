@@ -5,9 +5,9 @@ const server=http.createServer((req,res)=>{
  if(p==='report'){let s='';req.on('data',d=>s+=d);req.on('end',()=>{console.log(s);res.end();finish()});return}
  if(p){res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':'application/octet-stream');return fs.createReadStream(path.join(root,p)).on('error',()=>res.end()).pipe(res)}
  res.setHeader('Content-Type','text/html;charset=utf-8')
- res.end('<script>let stored="";window.Android={save:x=>{stored=x;return true},read:()=>stored,speak:()=>{}};window.confirm=()=>true;function report(s){fetch("/report",{method:"POST",body:s})}onunhandledrejection=e=>report(String(e.reason));onerror=m=>report(m)</script>'+fs.readFileSync(path.join(root,'index.html'),'utf8').replace('</html>','')+`<script>
+ res.end('<script>let stored="";window.Android={save:x=>{stored=x;return true},read:()=>stored,};window.confirm=()=>true;function report(s){fetch("/report",{method:"POST",body:s})}onunhandledrejection=e=>report(String(e.reason));onerror=m=>report(m)</script>'+fs.readFileSync(path.join(root,'index.html'),'utf8').replace('</html>','')+`<script>
  function verify(ok){if(!ok)throw Error("check failed")}
- let signals=0;Android.beep=()=>signals++
+ 
  let feed=document.createElement('canvas');feed.width=640;feed.height=800
  function paint(){
  let f=feed.getContext('2d');f.fillStyle='#101010';f.fillRect(0,0,640,800)
@@ -16,7 +16,16 @@ const server=http.createServer((req,res)=>{
  }
  paint();setInterval(paint,80);navigator.mediaDevices.getUserMedia=async()=>feed.captureStream(12)
  scan(8,true)
- setTimeout(()=>report(JSON.stringify([signals,p.kit[8]?.stats,document.body.innerText.slice(0,100)])),10500) </script>`)}).listen(0,'127.0.0.1',()=>{
+ setTimeout(()=>{
+ let node=document.querySelector('#properties textarea')
+ if(!node||!node.value.includes('11%')||p.kit[8])throw Error('Нет черновика')
+ node.value='Скорость +12%';node.dispatchEvent(new Event('input',{bubbles:true}))
+ setTimeout(()=>{
+ if(node.value!=='Скорость +12%')throw Error('Правка потеряна')
+ pauseScan();commitScan()
+ if(!p.kit[8].stats.includes('Скорость +12%'))throw Error('Ошибка записи')
+ report('Camera OK')
+ },2500)},5000) </script>`)}).listen(0,'127.0.0.1',()=>{
  browser=cp.spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless','--no-first-run','--user-data-dir='+require('os').tmpdir()+'/d4test'+Date.now(),'http://127.0.0.1:'+server.address().port],{stdio:'ignore'})
  timer=setTimeout(()=>{console.error('timeout');finish()},90000)
 })
